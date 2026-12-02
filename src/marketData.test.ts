@@ -51,13 +51,13 @@ describe('fetchMarketSnapshot', () => {
     expect(snapshot.score).toBe(2);
   });
 
-  test('does not raise the score when the decline is accelerating', async () => {
+  test('adds a point for a sharp five-day pullback', async () => {
     const closes = Array<number>(21).fill(100);
     for (let index = 1; index <= 15; index += 1) {
       closes[index] = 100 * Math.pow(0.999, index);
     }
     for (let index = 16; index <= 20; index += 1) {
-      closes[index] = closes[15] * Math.pow(0.99, index - 15);
+      closes[index] = closes[15] * Math.pow(0.9939, index - 15);
     }
 
     jest.spyOn(globalThis, 'fetch').mockResolvedValue(createChartResponseFromCloses(closes));
@@ -65,6 +65,41 @@ describe('fetchMarketSnapshot', () => {
     const snapshot = await fetchMarketSnapshot({ symbol: 'SXR8.DE', name: 'S&P 500 ETF' });
 
     expect(snapshot.trendImproving).toBe(false);
+    expect(snapshot.returns[1].value).toBeLessThan(-3);
+    expect(snapshot.sharpPullback).toBe(true);
+    expect(snapshot.score).toBe(2);
+  });
+
+  test('applies the pullback point at exactly a 3% five-day decline', async () => {
+    const closes = Array<number>(21).fill(100);
+    for (let index = 16; index <= 20; index += 1) {
+      closes[index] = 100 * Math.pow(0.97, (index - 15) / 5);
+    }
+
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(createChartResponseFromCloses(closes));
+
+    const snapshot = await fetchMarketSnapshot({ symbol: 'SXR8.DE', name: 'S&P 500 ETF' });
+
+    expect(snapshot.returns[1].value).toBeCloseTo(-3);
+    expect(snapshot.sharpPullback).toBe(true);
+    expect(snapshot.score).toBe(2);
+  });
+
+  test('does not add the sharp-pullback point for a decline under 3%', async () => {
+    const closes = Array<number>(21).fill(100);
+    for (let index = 1; index <= 15; index += 1) {
+      closes[index] = 100 * Math.pow(0.999, index);
+    }
+    for (let index = 16; index <= 20; index += 1) {
+      closes[index] = closes[15] * Math.pow(0.995, index - 15);
+    }
+
+    jest.spyOn(globalThis, 'fetch').mockResolvedValue(createChartResponseFromCloses(closes));
+
+    const snapshot = await fetchMarketSnapshot({ symbol: 'SXR8.DE', name: 'S&P 500 ETF' });
+
+    expect(snapshot.returns[1].value).toBeGreaterThan(-3);
+    expect(snapshot.sharpPullback).toBe(false);
     expect(snapshot.score).toBe(1);
   });
 
@@ -108,6 +143,10 @@ describe('market-data formatting', () => {
 
   test('highlights improving momentum independently of the score', () => {
     expect(getScoreLabel(2, true)).toContain('Momentum improving');
+  });
+
+  test('describes a sharp pullback without implying a recovery', () => {
+    expect(getScoreLabel(2, false, true)).toContain('downside risk remains');
   });
 });
 
