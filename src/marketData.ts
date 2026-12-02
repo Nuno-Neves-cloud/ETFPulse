@@ -73,10 +73,12 @@ export type MarketSnapshot = {
   returns: PeriodReturn[];
   score: number;
   trendImproving: boolean;
+  sharpPullback: boolean;
 };
 
 const PERIODS = [1, 5, 20] as const;
 const MIN_TREND_IMPROVEMENT = 0.1;
+const SHARP_PULLBACK_THRESHOLD = -3;
 const JUSTETF_DIRECTORY_URL = 'https://www.justetf.com/en/search.html?assetClass=class-equity';
 const ETF_DIRECTORY_CACHE_KEY = '@daymark/european-equity-etf-directory-v1';
 const ETF_DIRECTORY_CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
@@ -308,7 +310,7 @@ export async function fetchETFDirectory(
 
 function calculateScore(
   returns: PeriodReturn[],
-): { score: number; trendImproving: boolean } | null {
+): { score: number; trendImproving: boolean; sharpPullback: boolean } | null {
   if (returns.some((item) => item.value === null)) {
     return null;
   }
@@ -325,10 +327,15 @@ function calculateScore(
     (1 + twentyDay / 100) / (1 + fiveDay / 100) - 1;
   const priorFiveDayEquivalent = (Math.pow(1 + priorFifteenDayReturn, 1 / 3) - 1) * 100;
   const trendImproving = fiveDay - priorFiveDayEquivalent >= MIN_TREND_IMPROVEMENT;
+  const sharpPullback = fiveDay <= SHARP_PULLBACK_THRESHOLD;
 
   return {
-    score: Math.min(5, score + (trendImproving ? 1 : 0)),
+    score: Math.min(
+      5,
+      score + (trendImproving ? 1 : 0) + (sharpPullback ? 1 : 0),
+    ),
     trendImproving,
+    sharpPullback,
   };
 }
 
@@ -466,6 +473,7 @@ export async function fetchMarketSnapshot(fund: ETF): Promise<MarketSnapshot> {
     returns,
     score: calculation.score,
     trendImproving: calculation.trendImproving,
+    sharpPullback: calculation.sharpPullback,
   };
 }
 
@@ -484,7 +492,17 @@ export function formatReturn(value: number | null): string {
   return `${sign}${value.toFixed(2)}%`;
 }
 
-export function getScoreLabel(score: number, trendImproving = false): string {
+export function getScoreLabel(
+  score: number,
+  trendImproving = false,
+  sharpPullback = false,
+): string {
+  if (sharpPullback) {
+    return trendImproving
+      ? 'Sharp pullback · the decline is easing, but downside risk remains'
+      : 'Sharp pullback · 5-day drop of at least 3%; downside risk remains';
+  }
+
   if (trendImproving) {
     return 'Momentum improving · recent prices are outperforming their prior pace';
   }

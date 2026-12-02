@@ -14,7 +14,7 @@ The base score combines the percentage price changes over 1, 5, and 20 trading d
 | 4 | Greater than +0.5% and less than +2% |
 | 5 | +2% or more |
 
-The score gains one point, up to 5, when the latest 5-trading-day return is at least 0.1 percentage points better than the 5-day-equivalent return implied by the preceding 15 trading days. This recognizes improving momentum, including a decline that is slowing; it does not mean the price has stopped falling.
+The score gains one point for each of two signals, up to 5: when the latest 5-trading-day return is at least 0.1 percentage points better than the 5-day-equivalent return implied by the preceding 15 trading days, and when the latest 5-trading-day return is −3% or lower. The first can recognize a decline that is slowing; the second recognizes a sharp pullback. Neither means the price will recover or that the ETF is a good buy.
 
 ETF directory details come from the justETF screener, while Yahoo Finance is used to find exchange listings and retrieve daily closing prices. Prices are shown in the exchange trading currency, which may differ from the fund's base currency. Data may be delayed or unavailable, and the providers may change their endpoints. This score reflects historical prices only; it is not investment advice or a prediction of future returns.
 
@@ -66,5 +66,6 @@ Store release requires the corresponding developer accounts, signing credentials
 
 | Version | Changes |
 |---|---|
+| 1.0.2 | Updated scoring to account for sharp 5-day price declines. |
 | 1.0.1 | Improved momentum scoring to recognize when a price decline is slowing. |
 | 1.0.0 | Initial release. |
