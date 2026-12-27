@@ -25,6 +25,7 @@ import {
   getScoreLabel,
   resolveYahooListing,
 } from './src/marketData';
+import { AIScore, fetchAIScore } from './src/aiScore';
 import {
   DEFAULT_FUNDS,
   loadSavedFunds,
@@ -94,10 +95,18 @@ function FundCard({
   fund,
   snapshot,
   error,
+  aiScore,
+  aiScoreLoading,
+  aiScoreError,
+  onRequestAIScore,
 }: {
   fund: ETF;
   snapshot: MarketSnapshot | undefined;
   error: string | undefined;
+  aiScore: AIScore | undefined;
+  aiScoreLoading: boolean;
+  aiScoreError: string | undefined;
+  onRequestAIScore: () => void;
 }) {
   return (
     <View style={styles.fundCard}>
@@ -152,6 +161,54 @@ function FundCard({
             {getScoreLabel(snapshot.score, snapshot.trendImproving, snapshot.sharpPullback)}
           </Text>
 
+          <View style={styles.aiScoreCard}>
+            <View style={styles.aiScoreHeader}>
+              <View style={styles.aiScoreDescription}>
+                <Text style={styles.aiScoreTitle}>AI SCORE</Text>
+                <Text style={styles.aiScoreSubtitle}>Metadata and recent returns only</Text>
+              </View>
+            </View>
+            {aiScore && (
+              <View style={styles.aiScoreResult}>
+                <View
+                  style={[
+                    styles.aiScoreBadge,
+                    aiScore.score >= 4
+                      ? styles.scorePositive
+                      : aiScore.score <= 2
+                        ? styles.scoreNegative
+                        : styles.scoreNeutral,
+                  ]}
+                >
+                  <Text style={styles.scoreNumber}>{aiScore.score}</Text>
+                  <Text style={styles.scoreOutOf}>/ 5</Text>
+                </View>
+                <Text style={styles.aiScoreRationale}>{aiScore.rationale}</Text>
+              </View>
+            )}
+            {!aiScore && !aiScoreError && (
+              <View style={styles.aiScoreStatus}>
+                <ActivityIndicator size="small" color="#245B96" />
+                <Text style={styles.aiScoreStatusText}>
+                  {aiScoreLoading ? 'Generating AI score…' : 'Preparing AI score…'}
+                </Text>
+              </View>
+            )}
+            {aiScoreError && (
+              <View style={styles.aiScoreErrorRow}>
+                <Text style={styles.aiScoreError}>{aiScoreError}</Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Retry AI score for ${fund.name}`}
+                  onPress={onRequestAIScore}
+                  style={({ pressed }) => [styles.aiScoreRetry, pressed && styles.pressed]}
+                >
+                  <Text style={styles.aiScoreRetryText}>RETRY</Text>
+                </Pressable>
+              </View>
+            )}
+          </View>
+
           <View style={styles.divider} />
           <View style={styles.performanceHeader}>
             <Text style={styles.performanceTitle}>PRICE CHANGE</Text>
@@ -185,6 +242,9 @@ export default function App() {
   const [selectedFunds, setSelectedFunds] = useState<ETF[]>(DEFAULT_FUNDS);
   const [snapshots, setSnapshots] = useState<Record<string, MarketSnapshot>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
+  const [aiScores, setAiScores] = useState<Record<string, AIScore>>({});
+  const [aiScoreErrors, setAiScoreErrors] = useState<Record<string, string>>({});
+  const [aiScoreLoading, setAiScoreLoading] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [preferencesLoaded, setPreferencesLoaded] = useState(false);
@@ -199,13 +259,24 @@ export default function App() {
   const [selectionError, setSelectionError] = useState<string | null>(null);
   const [selectionSaving, setSelectionSaving] = useState(false);
   const priceRequestId = useRef(0);
+  const aiScoreRequestIds = useRef<Record<string, number>>({});
 
   const getFundKey = (fund: ETF) => fund.isin ?? fund.symbol;
+
+  const clearAIScores = useCallback(() => {
+    for (const [symbol, requestId] of Object.entries(aiScoreRequestIds.current)) {
+      aiScoreRequestIds.current[symbol] = requestId + 1;
+    }
+    setAiScores({});
+    setAiScoreErrors({});
+    setAiScoreLoading({});
+  }, []);
 
   const loadPrices = useCallback(async () => {
     const requestId = ++priceRequestId.current;
     setLoading(true);
     setErrors({});
+    clearAIScores();
     const result = await requestSnapshots(selectedFunds);
     if (requestId !== priceRequestId.current) return;
     setSnapshots(result.snapshots);
@@ -214,7 +285,7 @@ export default function App() {
       setLastUpdated(new Date());
     }
     setLoading(false);
-  }, [selectedFunds]);
+  }, [clearAIScores, selectedFunds]);
 
   useEffect(() => {
     let active = true;
@@ -241,6 +312,7 @@ export default function App() {
     if (!preferencesLoaded) return;
     let active = true;
     const requestId = ++priceRequestId.current;
+    clearAIScores();
     void requestSnapshots(selectedFunds).then((result) => {
       if (!active || requestId !== priceRequestId.current) return;
       setSnapshots(result.snapshots);
@@ -253,7 +325,76 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [preferencesLoaded, selectedFunds]);
+  }, [clearAIScores, preferencesLoaded, selectedFunds]);
+
+  const requestAIScore = useCallback(async (fund: ETF, snapshot: MarketSnapshot) => {
+    const symbol = fund.symbol;
+    const requestId = (aiScoreRequestIds.current[symbol] ?? 0) + 1;
+    aiScoreRequestIds.current[symbol] = requestId;
+    setAiScoreErrors((previous) => {
+      const next = { ...previous };
+      delete next[symbol];
+      return next;
+    });
+    setAiScoreLoading((previous) => ({ ...previous, [symbol]: true }));
+
+    try {
+      const result = await fetchAIScore({
+        fund: {
+          symbol: fund.symbol,
+          name: fund.name,
+          issuer: fund.issuer,
+          ucits: fund.ucits,
+          distributionPolicy: fund.distributionPolicy,
+          fundCurrency: fund.fundCurrency,
+        },
+        snapshot: {
+          symbol: snapshot.symbol,
+          currency: snapshot.currency,
+          latestClose: snapshot.latestClose,
+          latestDateLabel: snapshot.latestDateLabel,
+          returns: snapshot.returns.map(({ days, value }) => ({ days, value })),
+        },
+      });
+      if (aiScoreRequestIds.current[symbol] === requestId) {
+        setAiScores((previous) => ({ ...previous, [symbol]: result }));
+      }
+    } catch (error) {
+      if (aiScoreRequestIds.current[symbol] === requestId) {
+        setAiScoreErrors((previous) => ({
+          ...previous,
+          [symbol]: error instanceof Error ? error.message : 'Could not score this ETF.',
+        }));
+      }
+    } finally {
+      if (aiScoreRequestIds.current[symbol] === requestId) {
+        setAiScoreLoading((previous) => ({ ...previous, [symbol]: false }));
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    let active = true;
+    const fundsWithSnapshots = selectedFunds.flatMap((fund) => {
+      const snapshot = snapshots[fund.symbol];
+      return snapshot ? [{ fund, snapshot }] : [];
+    });
+
+    void (async () => {
+      for (let index = 0; active && index < fundsWithSnapshots.length; index += 4) {
+        await Promise.all(
+          fundsWithSnapshots
+            .slice(index, index + 4)
+            .map(({ fund, snapshot }) => requestAIScore(fund, snapshot)),
+        );
+      }
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [loading, requestAIScore, selectedFunds, snapshots]);
 
   useEffect(() => {
     if (!pickerVisible || directory.length > 0) return;
@@ -397,10 +538,11 @@ export default function App() {
               <Text style={styles.refreshText}>{loading ? 'UPDATING' : 'REFRESH'}</Text>
             </Pressable>
           </View>
-          <Text style={styles.eyebrow}>A PRICE-ONLY MARKET CHECK</Text>
+          <Text style={styles.eyebrow}>ETF MARKET SNAPSHOT</Text>
           <Text style={styles.heroTitle}>Read the market.{'\n'}Keep it simple.</Text>
           <Text style={styles.heroDescription}>
-            A clear look at recent ETF prices, with a momentum score based only on past value.
+            A clear look at recent ETF prices, with historical momentum and an AI score based on
+            available data.
           </Text>
           <View style={styles.livePill}>
             <View style={styles.liveDot} />
@@ -448,6 +590,13 @@ export default function App() {
               fund={fund}
               snapshot={snapshots[fund.symbol]}
               error={errors[fund.symbol]}
+              aiScore={aiScores[fund.symbol]}
+              aiScoreLoading={aiScoreLoading[fund.symbol] ?? false}
+              aiScoreError={aiScoreErrors[fund.symbol]}
+              onRequestAIScore={() => {
+                const snapshot = snapshots[fund.symbol];
+                if (snapshot) void requestAIScore(fund, snapshot);
+              }}
             />
           ))}
 
@@ -959,6 +1108,89 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '600',
     marginTop: 12,
+  },
+  aiScoreCard: {
+    marginTop: 14,
+    padding: 12,
+    borderRadius: 13,
+    backgroundColor: '#F3F7FC',
+  },
+  aiScoreHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  aiScoreDescription: {
+    flex: 1,
+  },
+  aiScoreTitle: {
+    color: '#526B89',
+    fontSize: 9,
+    letterSpacing: 0.9,
+    fontWeight: '800',
+  },
+  aiScoreSubtitle: {
+    color: '#8795A8',
+    fontSize: 9,
+    marginTop: 4,
+  },
+  aiScoreStatus: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 11,
+  },
+  aiScoreStatusText: {
+    color: '#718198',
+    fontSize: 11,
+  },
+  aiScoreResult: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 11,
+  },
+  aiScoreBadge: {
+    height: 39,
+    minWidth: 54,
+    borderRadius: 12,
+    paddingHorizontal: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  aiScoreRationale: {
+    flex: 1,
+    color: '#3E536E',
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  aiScoreError: {
+    color: '#A54D42',
+    flex: 1,
+    fontSize: 11,
+    lineHeight: 16,
+  },
+  aiScoreErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 8,
+  },
+  aiScoreRetry: {
+    minHeight: 30,
+    paddingHorizontal: 10,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#F8E9E5',
+  },
+  aiScoreRetryText: {
+    color: '#A54D42',
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.6,
   },
   divider: {
     height: 1,
