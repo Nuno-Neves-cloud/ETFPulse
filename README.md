@@ -16,7 +16,7 @@ The base score combines the percentage price changes over 1, 5, and 20 trading d
 
 The score gains one point for each of two signals, up to 5: when the latest 5-trading-day return is at least 0.1 percentage points better than the 5-day-equivalent return implied by the preceding 15 trading days, and when the latest 5-trading-day return is −3% or lower. The first can recognize a decline that is slowing; the second recognizes a sharp pullback. Neither means the price will recover or that the ETF is a good buy.
 
-The AI assessment is separate from the historical price score. It runs automatically when selected ETF price data loads, using only ETF metadata and recent returns; it does not research holdings, fees, or other fund characteristics. Its score is an experimental summary of the supplied data, not a recommendation or a prediction.
+The AI assessment is separate from the historical price score. It runs automatically when selected ETF price data loads, using only ETF metadata and recent returns; it does not research holdings, fees, or other fund characteristics. The card shows the AI score, and tapping it reveals the model's explanation and the price returns used. This is an experimental summary of supplied data, not a recommendation or prediction.
 
 ETF directory details come from the justETF screener, while Yahoo Finance is used to find exchange listings and retrieve daily closing prices. Prices are shown in the exchange trading currency, which may differ from the fund's base currency. Data may be delayed or unavailable, and the providers may change their endpoints. This score reflects historical prices only; it is not investment advice or a prediction of future returns.
 
