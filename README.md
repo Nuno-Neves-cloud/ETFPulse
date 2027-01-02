@@ -1,24 +1,12 @@
 # ETFPulse
 
-ETFPulse is a cross-platform app for checking recent closing prices for European ETFs. It shows each selected fund's latest daily close, price changes over 1, 5, and 20 trading days, a price-momentum score, and an AI score from 0 to 5. The AI assessment runs automatically for each selected ETF using only the ETF metadata and recent price returns shown in the app. You can search for funds by name, ticker, or ISIN and save a watchlist of up to 20 funds on your device. SXR8.DE and EUNM.DE are selected by default.
+ETFPulse is a cross-platform app for checking recent closing prices for European ETFs. It shows each selected fund's latest daily close, price changes over 1, 5, and 20 trading days, and an AI score from 0 to 5. The AI score runs automatically for each selected ETF using the ETF metadata and recent price returns shown in the app. Tap the score to see its explanation and the returns used. You can search for funds by name, ticker, or ISIN and save a watchlist of up to 20 funds on your device. SXR8.DE and EUNM.DE are selected by default.
 
-## How the score works
+## AI score
 
-The base score combines the percentage price changes over 1, 5, and 20 trading days, weighted at 20%, 30%, and 50%, respectively. The weighted change maps to a score from 1 to 5:
+The AI score is the app's only ETF rating. It uses available fund metadata and 1-, 5-, and 20-trading-day price returns. It does not research holdings, fees, or other fund characteristics. This score is an experimental summary of the supplied data, not a recommendation or prediction.
 
-| Base score | Weighted price change |
-|---|---|
-| 1 | −2% or less |
-| 2 | Greater than −2% and less than −0.5% |
-| 3 | −0.5% through +0.5% |
-| 4 | Greater than +0.5% and less than +2% |
-| 5 | +2% or more |
-
-The score gains one point for each of two signals, up to 5: when the latest 5-trading-day return is at least 0.1 percentage points better than the 5-day-equivalent return implied by the preceding 15 trading days, and when the latest 5-trading-day return is −3% or lower. The first can recognize a decline that is slowing; the second recognizes a sharp pullback. Neither means the price will recover or that the ETF is a good buy.
-
-The AI assessment is separate from the historical price score. It runs automatically when selected ETF price data loads, using only ETF metadata and recent returns; it does not research holdings, fees, or other fund characteristics. Its score is an experimental summary of the supplied data, not a recommendation or a prediction.
-
-ETF directory details come from the justETF screener, while Yahoo Finance is used to find exchange listings and retrieve daily closing prices. Prices are shown in the exchange trading currency, which may differ from the fund's base currency. Data may be delayed or unavailable, and the providers may change their endpoints. This score reflects historical prices only; it is not investment advice or a prediction of future returns.
+ETF directory details come from the justETF screener, while Yahoo Finance is used to find exchange listings and retrieve daily closing prices. Prices are shown in the exchange trading currency, which may differ from the fund's base currency. Data may be delayed or unavailable, and the providers may change their endpoints. The AI score is not investment advice or a prediction of future returns.
 
 ## Standalone builds
 

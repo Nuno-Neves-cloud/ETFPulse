@@ -71,14 +71,9 @@ export type MarketSnapshot = {
   latestClose: number;
   latestDateLabel: string;
   returns: PeriodReturn[];
-  score: number;
-  trendImproving: boolean;
-  sharpPullback: boolean;
 };
 
 const PERIODS = [1, 5, 20] as const;
-const MIN_TREND_IMPROVEMENT = 0.1;
-const SHARP_PULLBACK_THRESHOLD = -3;
 const JUSTETF_DIRECTORY_URL = 'https://www.justetf.com/en/search.html?assetClass=class-equity';
 const ETF_DIRECTORY_CACHE_KEY = '@daymark/european-equity-etf-directory-v1';
 const ETF_DIRECTORY_CACHE_MAX_AGE = 24 * 60 * 60 * 1000;
@@ -308,37 +303,6 @@ export async function fetchETFDirectory(
   return funds;
 }
 
-function calculateScore(
-  returns: PeriodReturn[],
-): { score: number; trendImproving: boolean; sharpPullback: boolean } | null {
-  if (returns.some((item) => item.value === null)) {
-    return null;
-  }
-
-  const [oneDay, fiveDay, twentyDay] = returns.map((item) => item.value!);
-  const weightedMomentum = oneDay * 0.2 + fiveDay * 0.3 + twentyDay * 0.5;
-  let score = 1;
-  if (weightedMomentum >= 2) score = 5;
-  else if (weightedMomentum > 0.5) score = 4;
-  else if (weightedMomentum >= -0.5) score = 3;
-  else if (weightedMomentum > -2) score = 2;
-
-  const priorFifteenDayReturn =
-    (1 + twentyDay / 100) / (1 + fiveDay / 100) - 1;
-  const priorFiveDayEquivalent = (Math.pow(1 + priorFifteenDayReturn, 1 / 3) - 1) * 100;
-  const trendImproving = fiveDay - priorFiveDayEquivalent >= MIN_TREND_IMPROVEMENT;
-  const sharpPullback = fiveDay <= SHARP_PULLBACK_THRESHOLD;
-
-  return {
-    score: Math.min(
-      5,
-      score + (trendImproving ? 1 : 0) + (sharpPullback ? 1 : 0),
-    ),
-    trendImproving,
-    sharpPullback,
-  };
-}
-
 function europeanSymbolRank(symbol: string): number {
   const suffix = EUROPEAN_SYMBOL_SUFFIXES.find((item) => symbol.toUpperCase().endsWith(item));
   return suffix ? EUROPEAN_SYMBOL_SUFFIXES.indexOf(suffix) : Number.MAX_SAFE_INTEGER;
@@ -441,7 +405,9 @@ export async function fetchMarketSnapshot(fund: ETF): Promise<MarketSnapshot> {
     )
     .sort((left, right) => right.timestamp - left.timestamp);
   if (orderedRows.length <= PERIODS[PERIODS.length - 1]) {
-    throw new Error(`Not enough daily price history to calculate a score for ${fund.symbol}.`);
+    throw new Error(
+      `Not enough daily price history to calculate a 20-trading-day return for ${fund.symbol}.`,
+    );
   }
   const latestClose = orderedRows[0].close;
   const returns = PERIODS.map((days) => {
@@ -456,11 +422,6 @@ export async function fetchMarketSnapshot(fund: ETF): Promise<MarketSnapshot> {
         : null,
     };
   });
-  const calculation = calculateScore(returns);
-  if (calculation === null) {
-    throw new Error('Not enough daily price history to calculate a 20-trading-day score.');
-  }
-
   return {
     symbol: fund.symbol,
     currency,
@@ -471,9 +432,6 @@ export async function fetchMarketSnapshot(fund: ETF): Promise<MarketSnapshot> {
       true,
     ),
     returns,
-    score: calculation.score,
-    trendImproving: calculation.trendImproving,
-    sharpPullback: calculation.sharpPullback,
   };
 }
 
@@ -490,35 +448,4 @@ export function formatReturn(value: number | null): string {
   if (value === null) return '—';
   const sign = value > 0 ? '+' : '';
   return `${sign}${value.toFixed(2)}%`;
-}
-
-export function getScoreLabel(
-  score: number,
-  trendImproving = false,
-  sharpPullback = false,
-): string {
-  if (sharpPullback) {
-    return trendImproving
-      ? 'Sharp pullback · the decline is easing, but downside risk remains'
-      : 'Sharp pullback · 5-day drop of at least 3%; downside risk remains';
-  }
-
-  if (trendImproving) {
-    return 'Momentum improving · recent prices are outperforming their prior pace';
-  }
-
-  switch (score) {
-    case 1:
-      return 'Very weak · historical price momentum';
-    case 2:
-      return 'Weak · historical price momentum';
-    case 3:
-      return 'Mixed · no clear price direction';
-    case 4:
-      return 'Positive · recent prices are trending higher';
-    case 5:
-      return 'Strong · positive historical momentum';
-    default:
-      return 'Price score unavailable';
-  }
 }

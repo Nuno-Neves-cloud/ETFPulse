@@ -22,7 +22,6 @@ import {
   fetchMarketSnapshot,
   formatPrice,
   formatReturn,
-  getScoreLabel,
   resolveYahooListing,
 } from './src/marketData';
 import { AIScore, fetchAIScore } from './src/aiScore';
@@ -96,17 +95,21 @@ function FundCard({
   snapshot,
   error,
   aiScore,
+  aiScoreExpanded,
   aiScoreLoading,
   aiScoreError,
   onRequestAIScore,
+  onToggleAIScore,
 }: {
   fund: ETF;
   snapshot: MarketSnapshot | undefined;
   error: string | undefined;
   aiScore: AIScore | undefined;
+  aiScoreExpanded: boolean;
   aiScoreLoading: boolean;
   aiScoreError: string | undefined;
   onRequestAIScore: () => void;
+  onToggleAIScore: () => void;
 }) {
   return (
     <View style={styles.fundCard}>
@@ -142,34 +145,36 @@ function FundCard({
         <>
           <View style={styles.priceRow}>
             <Text style={styles.price}>{formatPrice(snapshot.latestClose, snapshot.currency)}</Text>
-            <View
-              style={[
-                styles.scoreBadge,
-                snapshot.score >= 4
-                  ? styles.scorePositive
-                  : snapshot.score <= 2
-                    ? styles.scoreNegative
-                    : styles.scoreNeutral,
-              ]}
-            >
-              <Text style={styles.scoreNumber}>{snapshot.score}</Text>
-              <Text style={styles.scoreOutOf}>/ 5</Text>
-            </View>
           </View>
           <Text style={styles.quoteDate}>Latest close · {snapshot.latestDateLabel}</Text>
-          <Text style={styles.signal}>
-            {getScoreLabel(snapshot.score, snapshot.trendImproving, snapshot.sharpPullback)}
-          </Text>
 
           <View style={styles.aiScoreCard}>
-            <View style={styles.aiScoreHeader}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                aiScore
+                  ? `${fund.name} AI score ${aiScore.score} out of 5`
+                  : `AI score for ${fund.name}`
+              }
+              accessibilityState={{ expanded: aiScoreExpanded, disabled: !aiScore }}
+              disabled={!aiScore}
+              onPress={onToggleAIScore}
+              style={({ pressed }) => [
+                styles.aiScoreHeader,
+                pressed && aiScore && styles.pressed,
+              ]}
+            >
               <View style={styles.aiScoreDescription}>
                 <Text style={styles.aiScoreTitle}>AI SCORE</Text>
-                <Text style={styles.aiScoreSubtitle}>Metadata and recent returns only</Text>
+                <Text style={styles.aiScoreSubtitle}>
+                  {aiScore
+                    ? aiScoreExpanded
+                      ? 'Tap to hide details'
+                      : 'Tap for score details'
+                    : 'Based on ETF data'}
+                </Text>
               </View>
-            </View>
-            {aiScore && (
-              <View style={styles.aiScoreResult}>
+              {aiScore && (
                 <View
                   style={[
                     styles.aiScoreBadge,
@@ -183,7 +188,36 @@ function FundCard({
                   <Text style={styles.scoreNumber}>{aiScore.score}</Text>
                   <Text style={styles.scoreOutOf}>/ 5</Text>
                 </View>
+              )}
+            </Pressable>
+            {aiScore && aiScoreExpanded && (
+              <View style={styles.aiScoreDetails}>
+                <Text style={styles.aiScoreDetailLabel}>AI ASSESSMENT</Text>
                 <Text style={styles.aiScoreRationale}>{aiScore.rationale}</Text>
+                <Text style={[styles.aiScoreDetailLabel, styles.aiScoreInputsHeading]}>
+                  PRICE RETURNS CONSIDERED
+                </Text>
+                <View style={styles.aiScoreReturns}>
+                  {snapshot.returns.map((item) => (
+                    <View key={item.days} style={styles.aiScoreReturn}>
+                      <Text style={styles.aiScoreReturnPeriod}>{item.days}D</Text>
+                      <Text
+                        style={[
+                          styles.aiScoreReturnValue,
+                          item.value !== null && item.value >= 0
+                            ? styles.positive
+                            : styles.negative,
+                        ]}
+                      >
+                        {formatReturn(item.value)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+                <Text style={styles.aiScoreFootnote}>
+                  Based on the ETF metadata above and closing prices through {snapshot.latestDateLabel}.
+                  This is not investment advice.
+                </Text>
               </View>
             )}
             {!aiScore && !aiScoreError && (
@@ -243,6 +277,7 @@ export default function App() {
   const [snapshots, setSnapshots] = useState<Record<string, MarketSnapshot>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [aiScores, setAiScores] = useState<Record<string, AIScore>>({});
+  const [expandedAIScores, setExpandedAIScores] = useState<Record<string, boolean>>({});
   const [aiScoreErrors, setAiScoreErrors] = useState<Record<string, string>>({});
   const [aiScoreLoading, setAiScoreLoading] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -268,6 +303,7 @@ export default function App() {
       aiScoreRequestIds.current[symbol] = requestId + 1;
     }
     setAiScores({});
+    setExpandedAIScores({});
     setAiScoreErrors({});
     setAiScoreLoading({});
   }, []);
@@ -541,8 +577,7 @@ export default function App() {
           <Text style={styles.eyebrow}>ETF MARKET SNAPSHOT</Text>
           <Text style={styles.heroTitle}>Read the market.{'\n'}Keep it simple.</Text>
           <Text style={styles.heroDescription}>
-            A clear look at recent ETF prices, with historical momentum and an AI score based on
-            available data.
+            A clear look at recent ETF prices, with an AI score based on available data.
           </Text>
           <View style={styles.livePill}>
             <View style={styles.liveDot} />
@@ -591,11 +626,18 @@ export default function App() {
               snapshot={snapshots[fund.symbol]}
               error={errors[fund.symbol]}
               aiScore={aiScores[fund.symbol]}
+              aiScoreExpanded={expandedAIScores[fund.symbol] ?? false}
               aiScoreLoading={aiScoreLoading[fund.symbol] ?? false}
               aiScoreError={aiScoreErrors[fund.symbol]}
               onRequestAIScore={() => {
                 const snapshot = snapshots[fund.symbol];
                 if (snapshot) void requestAIScore(fund, snapshot);
+              }}
+              onToggleAIScore={() => {
+                setExpandedAIScores((previous) => ({
+                  ...previous,
+                  [fund.symbol]: !previous[fund.symbol],
+                }));
               }}
             />
           ))}
@@ -604,58 +646,26 @@ export default function App() {
             selectedFunds.length === 0 ? (
               <View style={styles.emptyWatchlist}>
                 <Text style={styles.emptyTitle}>Your watchlist is empty</Text>
-                <Text style={styles.emptyText}>Choose ETFs to see their price history and scores.</Text>
+                <Text style={styles.emptyText}>
+                  Choose ETFs to see their price history and AI scores.
+                </Text>
               </View>
             ) : (
               <View style={styles.globalError}>
                 <Text style={styles.errorTitle}>Prices aren’t available right now</Text>
                 <Text style={styles.errorText}>
-                  Check your connection and try again. No score is shown when price history cannot be
-                  verified.
+                  Check your connection and try again. An AI score is unavailable until price
+                  history can be verified.
                 </Text>
               </View>
             )
           )}
 
-          <View style={styles.methodCard}>
-            <View style={styles.methodHeading}>
-              <View style={styles.methodIcon}>
-                <Text style={styles.methodIconText}>i</Text>
-              </View>
-              <Text style={styles.methodTitle}>How the score works</Text>
-            </View>
-            <Text style={styles.methodBody}>
-              The base score blends price changes over 1, 5, and 20 trading days (20%, 30%, and 50%
-              weight). It gains one point, up to 5, for each of these signals: the latest 5-day
-              return is at least 0.1% better than the prior 15-day pace converted to a 5-day return,
-              or the latest 5-day return is −3% or lower. These can recognize a slowing decline or a
-              sharp pullback, but neither means the price will recover. It uses price history only —
-              no company, economic, or fund research.
-            </Text>
-            <View style={styles.scale}>
-              <View style={styles.scaleLine} />
-              {[
-                { score: '1', label: '≤ −2%', color: '#C65A4D' },
-                { score: '2', label: '>−2 to <−0.5%', color: '#D99271' },
-                { score: '3', label: '−0.5% to +0.5%', color: '#A9A98A' },
-                { score: '4', label: '>+0.5 to <+2%', color: '#4C8BCC' },
-                { score: '5', label: '≥ +2%', color: '#2463A6' },
-              ].map((item) => (
-                <View key={item.score} style={styles.scaleItem}>
-                  <View style={[styles.scaleDot, { backgroundColor: item.color }]}>
-                    <Text style={styles.scaleNumber}>{item.score}</Text>
-                  </View>
-                  <Text style={styles.scaleLabel}>{item.label}</Text>
-                </View>
-              ))}
-            </View>
-          </View>
-
           <View style={styles.footer}>
             <Text style={styles.footerLabel}>DATA: JUSTETF · YAHOO FINANCE · DAILY CLOSES</Text>
             <Text style={styles.footerText}>
-              Prices may be delayed. This score is a historical price signal, not personalized
-              financial advice or a prediction of future returns.
+              Prices may be delayed. The AI score summarizes available ETF data; it is not
+              personalized financial advice or a prediction of future returns.
             </Text>
             {lastUpdated && (
               <Text style={styles.footerTimestamp}>
@@ -1056,9 +1066,6 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   priceRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
     marginTop: 19,
   },
   price: {
@@ -1067,15 +1074,6 @@ const styles = StyleSheet.create({
     letterSpacing: -1,
     fontWeight: '700',
     fontVariant: ['tabular-nums'],
-  },
-  scoreBadge: {
-    height: 43,
-    minWidth: 60,
-    borderRadius: 14,
-    paddingHorizontal: 10,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
   },
   scorePositive: {
     backgroundColor: '#E4EFFB',
@@ -1102,12 +1100,6 @@ const styles = StyleSheet.create({
     color: '#87928B',
     fontSize: 10,
     marginTop: 3,
-  },
-  signal: {
-    color: '#3E536E',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 12,
   },
   aiScoreCard: {
     marginTop: 14,
@@ -1145,12 +1137,6 @@ const styles = StyleSheet.create({
     color: '#718198',
     fontSize: 11,
   },
-  aiScoreResult: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 11,
-  },
   aiScoreBadge: {
     height: 39,
     minWidth: 54,
@@ -1161,10 +1147,54 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   aiScoreRationale: {
-    flex: 1,
     color: '#3E536E',
     fontSize: 11,
     lineHeight: 16,
+    marginTop: 5,
+  },
+  aiScoreDetails: {
+    marginTop: 11,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#DEE7F1',
+  },
+  aiScoreDetailLabel: {
+    color: '#718198',
+    fontSize: 8,
+    letterSpacing: 0.8,
+    fontWeight: '800',
+  },
+  aiScoreInputsHeading: {
+    marginTop: 11,
+  },
+  aiScoreReturns: {
+    flexDirection: 'row',
+    gap: 7,
+    marginTop: 6,
+  },
+  aiScoreReturn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 9,
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  aiScoreReturnPeriod: {
+    color: '#718198',
+    fontSize: 8,
+    fontWeight: '700',
+  },
+  aiScoreReturnValue: {
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
+  },
+  aiScoreFootnote: {
+    color: '#8795A8',
+    fontSize: 9,
+    lineHeight: 13,
+    marginTop: 9,
   },
   aiScoreError: {
     color: '#A54D42',
@@ -1293,81 +1323,6 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: '700',
     marginBottom: 5,
-  },
-  methodCard: {
-    backgroundColor: '#E7EFF9',
-    borderRadius: 18,
-    padding: 17,
-    marginTop: 3,
-  },
-  methodHeading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 9,
-  },
-  methodIcon: {
-    width: 19,
-    height: 19,
-    borderRadius: 10,
-    backgroundColor: '#D7E5F6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 8,
-  },
-  methodIconText: {
-    color: '#245B96',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  methodTitle: {
-    color: '#29415F',
-    fontSize: 13,
-    fontWeight: '700',
-  },
-  methodBody: {
-    color: '#667B96',
-    fontSize: 11,
-    lineHeight: 17,
-  },
-  scale: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: 17,
-    position: 'relative',
-  },
-  scaleLine: {
-    position: 'absolute',
-    top: 12,
-    left: 8,
-    right: 8,
-    height: 1,
-    backgroundColor: '#C4D4E8',
-  },
-  scaleItem: {
-    width: '19%',
-    alignItems: 'center',
-  },
-  scaleDot: {
-    width: 25,
-    height: 25,
-    borderRadius: 13,
-    borderColor: '#E7EFF9',
-    borderWidth: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-    zIndex: 1,
-  },
-  scaleNumber: {
-    color: '#FFFFFF',
-    fontSize: 11,
-    fontWeight: '800',
-  },
-  scaleLabel: {
-    color: '#6D8099',
-    textAlign: 'center',
-    fontSize: 8,
-    lineHeight: 11,
-    marginTop: 6,
   },
   footer: {
     paddingHorizontal: 2,
