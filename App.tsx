@@ -96,17 +96,21 @@ function FundCard({
   snapshot,
   error,
   aiScore,
+  aiScoreExpanded,
   aiScoreLoading,
   aiScoreError,
-  onRequestAIScore,
+  onRetryAIScore,
+  onToggleAIScore,
 }: {
   fund: ETF;
   snapshot: MarketSnapshot | undefined;
   error: string | undefined;
   aiScore: AIScore | undefined;
+  aiScoreExpanded: boolean;
   aiScoreLoading: boolean;
   aiScoreError: string | undefined;
-  onRequestAIScore: () => void;
+  onRetryAIScore: () => void;
+  onToggleAIScore: () => void;
 }) {
   return (
     <View style={styles.fundCard}>
@@ -162,14 +166,32 @@ function FundCard({
           </Text>
 
           <View style={styles.aiScoreCard}>
-            <View style={styles.aiScoreHeader}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                aiScore
+                  ? `${fund.name} AI score ${aiScore.score} out of 5`
+                  : `AI score for ${fund.name}`
+              }
+              accessibilityState={{ expanded: aiScoreExpanded, disabled: !aiScore }}
+              disabled={!aiScore}
+              onPress={onToggleAIScore}
+              style={({ pressed }) => [
+                styles.aiScoreHeader,
+                pressed && aiScore && styles.pressed,
+              ]}
+            >
               <View style={styles.aiScoreDescription}>
                 <Text style={styles.aiScoreTitle}>AI SCORE</Text>
-                <Text style={styles.aiScoreSubtitle}>Metadata and recent returns only</Text>
+                <Text style={styles.aiScoreSubtitle}>
+                  {aiScore
+                    ? aiScoreExpanded
+                      ? 'Tap to hide details'
+                      : 'Tap for score details'
+                    : 'Metadata and recent returns'}
+                </Text>
               </View>
-            </View>
-            {aiScore && (
-              <View style={styles.aiScoreResult}>
+              {aiScore && (
                 <View
                   style={[
                     styles.aiScoreBadge,
@@ -183,7 +205,36 @@ function FundCard({
                   <Text style={styles.scoreNumber}>{aiScore.score}</Text>
                   <Text style={styles.scoreOutOf}>/ 5</Text>
                 </View>
+              )}
+            </Pressable>
+            {aiScore && aiScoreExpanded && (
+              <View style={styles.aiScoreDetails}>
+                <Text style={styles.aiScoreDetailLabel}>AI ASSESSMENT</Text>
                 <Text style={styles.aiScoreRationale}>{aiScore.rationale}</Text>
+                <Text style={[styles.aiScoreDetailLabel, styles.aiScoreInputsHeading]}>
+                  PRICE RETURNS CONSIDERED
+                </Text>
+                <View style={styles.aiScoreReturns}>
+                  {snapshot.returns.map((item) => (
+                    <View key={item.days} style={styles.aiScoreReturn}>
+                      <Text style={styles.aiScoreReturnPeriod}>{item.days}D</Text>
+                      <Text
+                        style={[
+                          styles.aiScoreReturnValue,
+                          item.value !== null && item.value >= 0
+                            ? styles.positive
+                            : styles.negative,
+                        ]}
+                      >
+                        {formatReturn(item.value)}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+                <Text style={styles.aiScoreFootnote}>
+                  Based on the ETF metadata above and closing prices through {snapshot.latestDateLabel}.
+                  This is not investment advice.
+                </Text>
               </View>
             )}
             {!aiScore && !aiScoreError && (
@@ -200,7 +251,7 @@ function FundCard({
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel={`Retry AI score for ${fund.name}`}
-                  onPress={onRequestAIScore}
+                  onPress={onRetryAIScore}
                   style={({ pressed }) => [styles.aiScoreRetry, pressed && styles.pressed]}
                 >
                   <Text style={styles.aiScoreRetryText}>RETRY</Text>
@@ -243,6 +294,7 @@ export default function App() {
   const [snapshots, setSnapshots] = useState<Record<string, MarketSnapshot>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [aiScores, setAiScores] = useState<Record<string, AIScore>>({});
+  const [expandedAIScores, setExpandedAIScores] = useState<Record<string, boolean>>({});
   const [aiScoreErrors, setAiScoreErrors] = useState<Record<string, string>>({});
   const [aiScoreLoading, setAiScoreLoading] = useState<Record<string, boolean>>({});
   const [loading, setLoading] = useState(true);
@@ -268,6 +320,7 @@ export default function App() {
       aiScoreRequestIds.current[symbol] = requestId + 1;
     }
     setAiScores({});
+    setExpandedAIScores({});
     setAiScoreErrors({});
     setAiScoreLoading({});
   }, []);
@@ -591,11 +644,18 @@ export default function App() {
               snapshot={snapshots[fund.symbol]}
               error={errors[fund.symbol]}
               aiScore={aiScores[fund.symbol]}
+              aiScoreExpanded={expandedAIScores[fund.symbol] ?? false}
               aiScoreLoading={aiScoreLoading[fund.symbol] ?? false}
               aiScoreError={aiScoreErrors[fund.symbol]}
-              onRequestAIScore={() => {
+              onRetryAIScore={() => {
                 const snapshot = snapshots[fund.symbol];
                 if (snapshot) void requestAIScore(fund, snapshot);
+              }}
+              onToggleAIScore={() => {
+                setExpandedAIScores((previous) => ({
+                  ...previous,
+                  [fund.symbol]: !previous[fund.symbol],
+                }));
               }}
             />
           ))}
@@ -1145,12 +1205,6 @@ const styles = StyleSheet.create({
     color: '#718198',
     fontSize: 11,
   },
-  aiScoreResult: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    marginTop: 11,
-  },
   aiScoreBadge: {
     height: 39,
     minWidth: 54,
@@ -1161,10 +1215,54 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   aiScoreRationale: {
-    flex: 1,
     color: '#3E536E',
     fontSize: 11,
     lineHeight: 16,
+    marginTop: 5,
+  },
+  aiScoreDetails: {
+    marginTop: 11,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#DEE7F1',
+  },
+  aiScoreDetailLabel: {
+    color: '#718198',
+    fontSize: 8,
+    letterSpacing: 0.8,
+    fontWeight: '800',
+  },
+  aiScoreInputsHeading: {
+    marginTop: 11,
+  },
+  aiScoreReturns: {
+    flexDirection: 'row',
+    gap: 7,
+    marginTop: 6,
+  },
+  aiScoreReturn: {
+    flex: 1,
+    paddingVertical: 7,
+    borderRadius: 9,
+    alignItems: 'center',
+    backgroundColor: '#FFFFFF',
+  },
+  aiScoreReturnPeriod: {
+    color: '#718198',
+    fontSize: 8,
+    fontWeight: '700',
+  },
+  aiScoreReturnValue: {
+    fontSize: 11,
+    fontWeight: '700',
+    marginTop: 3,
+    fontVariant: ['tabular-nums'],
+  },
+  aiScoreFootnote: {
+    color: '#8795A8',
+    fontSize: 9,
+    lineHeight: 13,
+    marginTop: 9,
   },
   aiScoreError: {
     color: '#A54D42',
